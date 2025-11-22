@@ -9,7 +9,13 @@ DAG page.
 
 ---
 
+# 🐾 Daggie -- Being Happy
+
 ![Daggie Happy Animation](./DaggieHappy.gif)
+
+# 🐾 Daggie -- Being Sad
+
+![Daggie Happy Animation](./DaggieSad.gif)
 
 # ✨ Features
 
