@@ -17,6 +17,10 @@ DAG page.
 
 ![Daggie Happy Animation](./DaggieSad.gif)
 
+# 🐾 Daggie -- Sample
+
+![Daggie Happy Animation](./DaggieSample.gif)
+
 # ✨ Features
 
 ## 🔍 1. Daggie-Score API (FastAPI Plugin)
