@@ -123,11 +123,11 @@ npm run build
 
 Your bundle should output:
 
-    dist/my-app.js
+    dist/Daggie.js
 
 Copy it into:
 
-    $AIRFLOW_HOME/plugins/simple-react-app/static/my-app.js
+    $AIRFLOW_HOME/plugins/daggie_dag_build_quality/Daggie.js
 
 ---
 
@@ -167,25 +167,6 @@ Response example:
   }
 }
 ```
-
----
-
-# 📁 Repo Structure
-
-    daggie-auditor/
-    │
-    ├── backend/
-    │   ├── daggie_score_plugin.py
-    │   └── checks/
-    │
-    ├── frontend/
-    │   ├── src/
-    │   ├── dist/my-app.js
-    │   └── components/Daggie.tsx
-    │
-    └── README.md
-
----
 
 # 🐾 Thanks for using Daggie!
 
