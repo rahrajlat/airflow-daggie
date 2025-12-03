@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 
 from dataclasses import dataclass
 from datetime import timedelta
@@ -10,7 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from airflow.plugins_manager import AirflowPlugin
 from airflow.models.dagbag import DagBag
 from airflow.models.dag import DAG
+from airflow.settings import DAGS_FOLDER
+from airflow.configuration import conf
+from airflow.models.dag import DagModel
 
+
+import logging
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Check protocol & registry
@@ -277,8 +285,94 @@ def check_task_id_naming(dag: DAG) -> DagCheckResult:
         weight=W_TASK_IDS,
     )
 
+# ---------------------------------------------------------------------------
+# helper fucntion to dynamically search for the dag in the dags folder
+# ---------------------------------------------------------------------------
+
+def _iter_candidate_paths(dag_id: str):
+    """
+    Build a list of likely folders/files where the DAG code might live.
+    """
+
+    candidates = []
+
+    # 1) Airflow's runtime DAGS_FOLDER (from airflow.settings)
+    if DAGS_FOLDER:
+        candidates.append(DAGS_FOLDER)
+        candidates.append(os.path.join(DAGS_FOLDER, "dags"))
+
+    # 2) Value from airflow.cfg directly (just in case it differs)
+    try:
+        cfg_dags_folder = conf.get("core", "dags_folder", fallback=None)
+    except Exception:  # older Airflow versions may not support fallback kwarg
+        cfg_dags_folder = conf.get("core", "dags_folder")  # may raise if missing
+
+    if cfg_dags_folder:
+        candidates.append(cfg_dags_folder)
+        candidates.append(os.path.join(cfg_dags_folder, "dags"))
+
+    # 3) DagModel.fileloc and its parent directory (if Dag is registered in DB)
+    try:
+        dm = DagModel.get_current(dag_id)
+    except Exception:
+        dm = None
+
+    if dm and dm.fileloc:
+        candidates.append(dm.fileloc)                          # direct file path
+        candidates.append(os.path.dirname(dm.fileloc))         # folder containing the file
+
+    # Deduplicate while preserving order
+    seen = set()
+    for path in candidates:
+        if not path:
+            continue
+        norm = os.path.abspath(path)
+        if norm not in seen:
+            seen.add(norm)
+            yield norm
 
 
+def _load_dag_or_404(dag_id: str):
+    """
+    Try a variety of likely DAG locations to load the DAG from the filesystem.
+    Raises HTTP 404 if we still can't find it.
+    """
+
+    candidate_paths = list(_iter_candidate_paths(dag_id))
+
+    for path in candidate_paths:
+        # If it's a file, point DagBag directly at it
+        if os.path.isfile(path):
+            log.info("Trying to load DAG '%s' from file: %s", dag_id, path)
+            dag_bag = DagBag(
+                dag_folder=path,
+                include_examples=False,
+                safe_mode=True,
+            )
+        # If it's a directory, scan recursively
+        elif os.path.isdir(path):
+            log.info("Trying to load DAG '%s' from folder: %s", dag_id, path)
+            dag_bag = DagBag(
+                dag_folder=path,
+                include_examples=False,
+                safe_mode=True,
+            )
+        else:
+            # path doesn't exist in this container; skip
+            log.debug("Skipping non-existent DAG path: %s", path)
+            continue
+
+        dag = dag_bag.get_dag(dag_id)
+        if dag is not None:
+            log.info("Successfully loaded DAG '%s' from: %s", dag_id, path)
+            return dag
+
+    log.warning(
+        "DAG '%s' not found in any candidate paths: %s",
+        dag_id,
+        candidate_paths,
+    )
+    raise HTTPException(status_code=404, detail=f"DAG '{dag_id}' not found")
 
 # ---------------------------------------------------------------------------
 # Scoring engine (uses all registered checks)
@@ -344,16 +438,12 @@ def get_dag_score(dag_id: str = Query(..., description="DAG ID to score")):
     Return a JSON score and reasoning for a given DAG ID.
 
     Example:
-        GET /api/dag-score/score?dag_id=good_scored_dag
+        GET /api/daggie-score/score?dag_id=document_classifier_dag
     """
-    dag_bag = DagBag()
-    dag = dag_bag.get_dag(dag_id)
-
-    if dag is None:
-        raise HTTPException(status_code=404, detail=f"DAG '{dag_id}' not found")
-
+    dag = _load_dag_or_404(dag_id)
     result = score_dag(dag)
     return {"ok": True, "result": result}
+
 
 
 # ---------------------------------------------------------------------------
